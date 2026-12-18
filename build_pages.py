@@ -13,6 +13,10 @@ SITE_URL = DATA["site_url"].rstrip("/")
 CATEGORIES = DATA["categories"]
 DONGS = DATA["dongs"]
 
+# 출장마사지 카테고리 및 4개 업체 데이터 추출
+OUTCALL_CAT = next((c for c in CATEGORIES if c["slug"] == "outcall-massage"), None)
+OUTCALL_VENDORS = OUTCALL_CAT.get("vendors", []) if OUTCALL_CAT else []
+
 for folder in ("category", "dong", "posts"):
     os.makedirs(folder, exist_ok=True)
 
@@ -140,18 +144,19 @@ h2 { margin: 0 0 16px; font-size: 1.32rem; letter-spacing: -0.02em; }
     write_file("styles.css", css)
 
 
-def render_vendors_section(vendors, heading="마포구 출장마사지 안내 업체"):
+def render_vendors_section(vendors, heading="마포구 출장마사지 안내 업체", area_label=None):
     if not vendors:
         return ""
     cards = []
     for v in vendors:
         tel_href = v["phone"].replace("-", "")
+        area_text = f"서울 마포구 {area_label} 및 인근 전 지역 방문 가능" if area_label else v["area"]
         cards.append(
             f'<article class="vendor-card">'
             f'<div class="badges"><span class="badge area">출장마사지</span><span class="badge cat">방문 홈케어</span></div>'
             f'<h3>{escape(v["name"])}</h3>'
             f'<p class="vendor-phone">{escape(v["phone"])}</p>'
-            f'<p class="vendor-meta">{escape(v["area"])}</p>'
+            f'<p class="vendor-meta">{escape(area_text)}</p>'
             f'<p class="vendor-meta">{escape(v["note"])}</p>'
             f'<div class="vendor-actions">'
             f'<a class="btn btn-call" href="tel:{tel_href}">전화 문의</a>'
@@ -267,6 +272,10 @@ def main():
         f'<a class="pill" href="dong/{d["slug"]}.html">{escape(d["name"])}</a>'
         for d in DONGS
     )
+    outcall_dong_pills = "\n".join(
+        f'<a class="pill" href="dong/{d["slug"]}-outcall-massage.html">{escape(d["name"])} 출장마사지</a>'
+        for d in DONGS
+    )
     post_cards = "\n".join(
         f'<a class="card" href="posts/{p["slug"]}.html">'
         f'<div class="badges"><span class="badge area">{escape(p["dong"]["name"])}</span>'
@@ -294,7 +303,13 @@ def main():
         <div class="grid-3">{cat_cards}</div>
       </div>
     </section>
-    <section id="posts" class="section">
+    <section class="section">
+      <div class="container">
+        <h2>동별 출장마사지 바로가기</h2>
+        <div class="pill-grid">{outcall_dong_pills}</div>
+      </div>
+    </section>
+    <section id="posts" class="section section-alt">
       <div class="container">
         <h2>최신 뷰티 정보글</h2>
         <div class="grid-3">{post_cards}</div>
@@ -329,11 +344,16 @@ def main():
             f'<h3>{escape(p["title"])}</h3><p>{escape(p["summary"])}</p></a>'
             for p in rel_posts
         )
-        dong_links = "\n".join(
-            f'<a class="pill" href="../dong/{d["slug"]}.html">{escape(d["name"])} {escape(cat["name"])}</a>'
-            for d in DONGS
-        )
-        # vendors가 정의된 카테고리(출장마사지)에만 업체 섹션 출력
+        if cat["slug"] == "outcall-massage":
+            dong_links = "\n".join(
+                f'<a class="pill" href="../dong/{d["slug"]}-outcall-massage.html">{escape(d["name"])} 출장마사지</a>'
+                for d in DONGS
+            )
+        else:
+            dong_links = "\n".join(
+                f'<a class="pill" href="../dong/{d["slug"]}.html">{escape(d["name"])} {escape(cat["name"])}</a>'
+                for d in DONGS
+            )
         vendors_html = render_vendors_section(
             cat.get("vendors", []),
             heading=f"마포구 {cat['name']} 안내 업체",
@@ -373,7 +393,7 @@ def main():
             ),
         )
 
-    # 3. 동별 페이지 (/dong/{slug}.html)
+    # 3. 동별 페이지 (/dong/{slug}.html) + 동별 출장마사지 전용 페이지 (/dong/{slug}-outcall-massage.html)
     for dong in DONGS:
         rel_posts = [p for p in posts if p["dong"]["slug"] == dong["slug"]]
         rel_html = "\n".join(
@@ -383,8 +403,17 @@ def main():
             for p in rel_posts
         )
         cat_links = "\n".join(
-            f'<a class="pill" href="../category/{c["slug"]}.html">{escape(c["name"])}</a>'
+            (
+                f'<a class="pill" href="{dong["slug"]}-outcall-massage.html">{escape(dong["name"])} 출장마사지</a>'
+                if c["slug"] == "outcall-massage"
+                else f'<a class="pill" href="../category/{c["slug"]}.html">{escape(c["name"])}</a>'
+            )
             for c in CATEGORIES
+        )
+        dong_vendors_html = render_vendors_section(
+            OUTCALL_VENDORS,
+            heading=f"{dong['name']} 출장마사지 안내 업체",
+            area_label=dong["name"],
         )
         body = f"""
         <section class="hero">
@@ -400,6 +429,7 @@ def main():
             <div class="pill-grid">{cat_links}</div>
           </div>
         </section>
+        {dong_vendors_html}
         <section class="section section-alt">
           <div class="container">
             <h2>{escape(dong["name"])} 추천 정보글</h2>
@@ -412,10 +442,61 @@ def main():
         write_file(
             f"dong/{dong['slug']}.html",
             layout(
-                f"{dong['name']} 뷰티정보 | {SITE_NAME}",
-                f"서울 마포구 {dong['name']}의 스킨케어, 에스테틱, 바디케어, 헤어, 네일, 왁싱, 출장마사지 정보.",
+                f"{dong['name']} 뷰티정보·출장마사지 | {SITE_NAME}",
+                f"서울 마포구 {dong['name']}의 스킨케어, 에스테틱, 바디케어, 헤어, 네일, 왁싱, 출장마사지 정보 및 업체 안내.",
                 path,
                 body,
+                depth=1,
+            ),
+        )
+
+        # 신규: 동별 출장마사지 전용 페이지
+        other_dong_links = "\n".join(
+            f'<a class="pill" href="{od["slug"]}-outcall-massage.html">{escape(od["name"])} 출장마사지</a>'
+            for od in DONGS
+            if od["slug"] != dong["slug"]
+        )
+        outcall_body = f"""
+        <section class="hero">
+          <div class="container">
+            <div class="breadcrumb">
+              <a href="../index.html">홈</a> &gt;
+              <a href="../category/outcall-massage.html">출장마사지</a> &gt;
+              <span>{escape(dong["name"])} 출장마사지</span>
+            </div>
+            <h1><span>{escape(dong["name"])} 출장마사지</span> 안내</h1>
+            <p>서울 마포구 {escape(dong["name"])} 전 지역 방문 홈케어·출장 바디테라피 업체 연락처와 이용 전 확인 사항을 정리했습니다.</p>
+          </div>
+        </section>
+        {dong_vendors_html}
+        <section class="section section-alt">
+          <div class="container">
+            <h2>{escape(dong["name"])} 출장마사지 이용 전 체크리스트</h2>
+            <article class="article-box">
+              <ul>
+                <li>희망 시간대 및 {escape(dong["name"])} 방문 가능 여부를 전화·문자로 사전 확인하세요.</li>
+                <li>기본 관리 프로그램과 추가 옵션, 예상 소요 시간(샘플 추정치: 약 60~90분)을 예약 전 안내받으세요.</li>
+                <li>더 많은 정보는 <a href="{dong['slug']}.html"><strong>{escape(dong["name"])} 전체 뷰티정보</strong></a> 또는 <a href="../category/outcall-massage.html"><strong>마포구 출장마사지 채널</strong></a>에서 확인할 수 있습니다.</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+        <section class="section">
+          <div class="container">
+            <h2>마포구 다른 동 출장마사지 보기</h2>
+            <div class="pill-grid">{other_dong_links}</div>
+          </div>
+        </section>
+        """
+        outcall_path = f"/dong/{dong['slug']}-outcall-massage.html"
+        sitemap_urls.append(outcall_path)
+        write_file(
+            f"dong/{dong['slug']}-outcall-massage.html",
+            layout(
+                f"{dong['name']} 출장마사지 | {SITE_NAME}",
+                f"서울 마포구 {dong['name']} 출장마사지·방문 홈케어 4개 업체 연락처 및 예약 전 확인 사항 안내.",
+                outcall_path,
+                outcall_body,
                 depth=1,
             ),
         )
@@ -423,10 +504,10 @@ def main():
     # 4. 정보글 상세 페이지 (/posts/{slug}.html)
     for p in posts:
         d, c = p["dong"], p["cat"]
-        # 출장마사지 정보글 하단에도 해당 4개 업체 노출
         vendors_html = render_vendors_section(
             c.get("vendors", []),
             heading=f"{d['name']} {c['name']} 안내 업체",
+            area_label=d["name"],
         )
         body = f"""
         <section class="hero">
@@ -494,7 +575,7 @@ def main():
         '[build]\n  publish = "."\n\n[[headers]]\n  for = "/*"\n  [headers.values]\n    X-Content-Type-Options = "nosniff"\n    X-Frame-Options = "SAMEORIGIN"\n    Referrer-Policy = "strict-origin-when-cross-origin"\n',
     )
 
-    print(f"생성 완료: 총 {len(sitemap_urls)}개 페이지 (출장마사지 업체 {len(next((c.get('vendors', []) for c in CATEGORIES if c['slug']=='outcall-massage'), []))}곳 반영)")
+    print(f"생성 완료: 총 {len(sitemap_urls)}개 페이지 (동별 출장마사지 {len(DONGS)}개 포함)")
 
 
 if __name__ == "__main__":
